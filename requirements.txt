@@ -1,4 +1,5 @@
-python-telegram-bot
-groq
-requests
+python-telegram-bot>=21.0,<23.0
+groq>=0.11.0
+phonenumbers>=8.13.0
 python-dotenv
+requests
