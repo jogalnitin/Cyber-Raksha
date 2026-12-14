@@ -1,0 +1,51 @@
+{
+    "STATUS": "success",
+    "TIMESTAMP": "2026-12-05 16:11:47 IST",
+    "DATA": {
+        "MAIN≠DETAILS": {
+            "DETAILS": [
+                {
+                    "EMAIL": "AVESH.CHAND@GMAIL.COM",
+                    "PHONE": "9099933370",
+                    "MOBILE 2": "919033788183",
+                    "ADRES": "HOUSE NO A 372,SECTOR 19 MAX HOSPITAL,MAX HOSPITAL,NOIDA GAUTAM BUDH NAGAR GAUTAM BUDDHA NAGAR,NOIDA,GAUTAM BUDDHA NAGAR,UTTAR PRADESH,201301",
+                    "DOCUMENT NUMBER": "773225897930",
+                    "FULL NAME": "MOHAMMADALI CHAND",
+                    "FATHER'S NAME": "MR CHAND AVAISH MOHAMADALI",
+                    "NETWORK / REGION": "VI DELHI"
+                },
+                {
+                    "EMAIL": "AVESH.CHAND@GMAIL.COM",
+                    "PHONE": "9099933370",
+                    "MOBILE 2": "919033788183",
+                    "ADRES": "HOUSE NO A 372,SECTOR 19MAX HOSPITAL,MAX HOSPITAL,NOIDA GAUTAM BUDH NAGARGAUTAM BUDDHA NAGAR,NOIDA,GAUTAM BUDDHA NAGAR,UTTAR PRADESH,201301",
+                    "DOCUMENT NUMBER": "773225897930",
+                    "FULL NAME": "MOHAMMADALI CHAND",
+                    "FATHER'S NAME": "MR CHAND AVAISH MOHAMADALI",
+                    "NETWORK / REGION": "VI DELHI"
+                },
+                {
+                    "EMAIL": "AVESH.CHAND@GMAIL.COM",
+                    "PHONE": "919033788183",
+                    "ADRES": "BLOCK 21 BHATIYA DHARAM SALA NEAR SUNNY BORVAD SUNNI BORVAD JUNAGADH JUNAGADH PTC JUNAGADH",
+                    "DOCUMENT NUMBER": "773225897930",
+                    "FULL NAME": "MOHAMADALI",
+                    "FATHER'S NAME": "AVAISH MOHAMADALI CHAND",
+                    "NETWORK / REGION": "AIRTEL GUJARAT"
+                }
+            ]
+        },
+        "DATA-2": {
+            "DETAILS": [
+                {
+                    "EMAIL": "AVESH.CHAND@GMAIL.COM",
+                    "PHONE": "919033788183",
+                    "ADRES": "GUJARAT IN",
+                    "INDIANSTATE": "GUJARAT",
+                    "FULL NAME": "DR AVAISH CHAND",
+                    "MOBILEOPERATOR": "TATA"
+                }
+            ]
+        }
+    }
+}

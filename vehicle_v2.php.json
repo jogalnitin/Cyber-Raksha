@@ -1,0 +1,60 @@
+{
+    "success": true,
+    "timestamp": "2026-12-06T06:29:35.000Z",
+    "query": {
+        "vehicle": "Gj14x8960"
+    },
+    "data": {
+        "success": true,
+        "data": {
+            "registration_number": "GJ14X8960",
+            "owner_name": "HARESHBHAI GHAVANODA",
+            "make": "Mahindra",
+            "model": "Bolero",
+            "variant": "PLUS - AC + PS BSIII",
+            "fuel_type": "diesel",
+            "transmission": "manual",
+            "engine_cc": 2523,
+            "seating_capacity": 8,
+            "registration_date": "2021-04-19",
+            "manufacturing_date": "2021-02-01",
+            "rto_code": "GJ-14",
+            "chassis_number": "MA1ZN2TNKM1B23620",
+            "engine_number": "TNM1B44290",
+            "is_external_cng_kit": false,
+            "pincode": "364525",
+            "image_url": "https:\/\/ackodrive-assets.s3.amazonaws.com\/media\/test_6DSaBIZ.png",
+            "brand_logo": "https:\/\/storefront-consumer-assets.s3.ap-south-1.amazonaws.com\/static\/mmv\/mahindra_logo.svg",
+            "insurance": {
+                "insurer_name": "cholamandalam",
+                "is_expired": false,
+                "ncb": 0,
+                "has_claim": false
+            }
+        },
+        "meta": {
+            "product": "car",
+            "cached": true,
+            "attempts": 1,
+            "elapsed_ms": 0
+        }
+    },
+    "developer": {
+        "developer_name": "DARK OSINT",
+        "developer_username": "@DARK_OSINT5"
+    },
+    "rate_limits": [
+        {
+            "limit": 100,
+            "remaining": 99
+        },
+        {
+            "limit": 1000,
+            "remaining": 998
+        }
+    ],
+    "key_expiry": {
+        "expires_at": "2026-12-10 11:58:00",
+        "expired": false
+    }
+}
