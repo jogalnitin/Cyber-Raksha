@@ -3,10 +3,13 @@ import os
 import re
 import json
 import logging
+import asyncio
 from pathlib import Path
 
+import requests
 import phonenumbers
 from phonenumbers import geocoder, carrier, number_type
+from requests.auth import HTTPBasicAuth
 
 from telegram import Update
 from telegram.ext import (
@@ -24,9 +27,27 @@ from telegram.ext import (
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 
+ZENDESK_SUBDOMAIN = os.getenv(
+    "ZENDESK_SUBDOMAIN", ""
+).strip()
+
+ZENDESK_EMAIL = os.getenv(
+    "ZENDESK_EMAIL", ""
+).strip()
+
+ZENDESK_API_TOKEN = os.getenv(
+    "ZENDESK_API_TOKEN", ""
+).strip()
+
 BASE_DIR = Path(__file__).resolve().parent
 
 CIRCLE_DATABASE = BASE_DIR / "india_mobile_circle.json"
+
+ZENDESK_BASE_URL = (
+    f"https://{ZENDESK_SUBDOMAIN}.zendesk.com"
+    "/api/v2/channels/voice/phone_numbers"
+    if ZENDESK_SUBDOMAIN else ""
+)
 
 logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
@@ -173,20 +194,17 @@ def mobile_lookup(raw_number):
 
     raw_number = raw_number.strip()
 
-    # Parse number
     phone = phonenumbers.parse(
         raw_number,
         "IN"
     )
 
-    # Validate number
     if not phonenumbers.is_possible_number(phone):
         return None
 
     if not phonenumbers.is_valid_number(phone):
         return None
 
-    # Basic information
     formatted_number = phonenumbers.format_number(
         phone,
         phonenumbers.PhoneNumberFormat.INTERNATIONAL
@@ -210,7 +228,6 @@ def mobile_lookup(raw_number):
 
     phone_type = get_number_type(phone)
 
-    # Circle information
     circle = get_mobile_circle(phone)
 
     if circle:
@@ -230,7 +247,6 @@ def mobile_lookup(raw_number):
         state = "Unavailable"
         telecom_circle = "Unavailable"
 
-    # Final report
     result = (
         "📱 MOBILE NUMBER INFORMATION\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
@@ -253,6 +269,253 @@ def mobile_lookup(raw_number):
 
 
 # ==========================================
+# ZENDESK API REQUEST
+# ==========================================
+
+def zendesk_request(
+    method,
+    endpoint="",
+    params=None,
+    payload=None
+):
+
+    if not all([
+        ZENDESK_SUBDOMAIN,
+        ZENDESK_EMAIL,
+        ZENDESK_API_TOKEN
+    ]):
+
+        return {
+            "success": False,
+            "error": "Zendesk credentials not configured."
+        }
+
+    url = ZENDESK_BASE_URL + endpoint
+
+    try:
+
+        response = requests.request(
+            method=method,
+            url=url,
+            params=params,
+            json=payload,
+            auth=HTTPBasicAuth(
+                f"{ZENDESK_EMAIL}/token",
+                ZENDESK_API_TOKEN
+            ),
+            headers={
+                "Content-Type": "application/json"
+            },
+            timeout=20
+        )
+
+        if not response.ok:
+
+            return {
+                "success": False,
+                "error": response.text[:1000],
+                "status": response.status_code
+            }
+
+        if response.status_code == 204:
+
+            return {
+                "success": True,
+                "data": None
+            }
+
+        return {
+            "success": True,
+            "data": response.json()
+        }
+
+    except requests.RequestException as error:
+
+        logger.exception("Zendesk API error")
+
+        return {
+            "success": False,
+            "error": str(error)
+        }
+
+    except ValueError:
+
+        return {
+            "success": False,
+            "error": "Invalid JSON response."
+        }
+
+
+# ==========================================
+# ZENDESK LIST PHONE NUMBERS
+# ==========================================
+
+def zendesk_list_numbers():
+
+    return zendesk_request(
+        "GET",
+        params={
+            "minimal_mode": "true"
+        }
+    )
+
+
+# ==========================================
+# ZENDESK SEARCH AVAILABLE NUMBERS
+# ==========================================
+
+def zendesk_search_numbers(
+    country,
+    area_code=None,
+    contains=None,
+    toll_free=None
+):
+
+    params = {
+        "country": country.upper()
+    }
+
+    if area_code:
+        params["area_code"] = area_code
+
+    if contains:
+        params["contains"] = contains
+
+    if toll_free is not None:
+        params["toll_free"] = str(
+            toll_free
+        ).lower()
+
+    return zendesk_request(
+        "GET",
+        "/search",
+        params=params
+    )
+
+
+# ==========================================
+# ZENDESK NUMBER DETAILS
+# ==========================================
+
+def zendesk_number_details(number_id):
+
+    if not str(number_id).isdigit():
+        return {
+            "success": False,
+            "error": "Invalid phone number ID."
+        }
+
+    return zendesk_request(
+        "GET",
+        f"/{number_id}",
+        params={
+            "include": "settings"
+        }
+    )
+
+
+# ==========================================
+# ZENDESK CREATE NUMBER
+# ==========================================
+
+def zendesk_create_number(token):
+
+    if not token or len(token) > 200:
+        return {
+            "success": False,
+            "error": "Invalid phone number token."
+        }
+
+    return zendesk_request(
+        "POST",
+        payload={
+            "phone_number": {
+                "token": token
+            }
+        }
+    )
+
+
+# ==========================================
+# ZENDESK UPDATE NUMBER
+# ==========================================
+
+def zendesk_update_number(
+    number_id,
+    nickname
+):
+
+    if not str(number_id).isdigit():
+        return {
+            "success": False,
+            "error": "Invalid phone number ID."
+        }
+
+    if not nickname or len(nickname) > 100:
+        return {
+            "success": False,
+            "error": "Invalid nickname."
+        }
+
+    return zendesk_request(
+        "PUT",
+        f"/{number_id}",
+        payload={
+            "phone_number": {
+                "nickname": nickname
+            }
+        }
+    )
+
+
+# ==========================================
+# ZENDESK DELETE NUMBER
+# ==========================================
+
+def zendesk_delete_number(number_id):
+
+    if not str(number_id).isdigit():
+        return {
+            "success": False,
+            "error": "Invalid phone number ID."
+        }
+
+    return zendesk_request(
+        "DELETE",
+        f"/{number_id}"
+    )
+
+
+# ==========================================
+# ZENDESK FORMAT RESPONSE
+# ==========================================
+
+def format_zendesk_response(result):
+
+    if not result.get("success"):
+
+        return (
+            "❌ ZENDESK API ERROR\n\n"
+            f"{result.get('error', 'Unknown error')}"
+        )
+
+    data = result.get("data")
+
+    if data is None:
+        return "✅ Operation completed successfully."
+
+    return (
+        "🛡️ ZENDESK API RESULT\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        + json.dumps(
+            data,
+            indent=2,
+            ensure_ascii=False
+        )[:3500]
+    )
+
+
+# ==========================================
 # START COMMAND
 # ==========================================
 
@@ -268,7 +531,16 @@ async def start(
         "Example:\n"
         "+919876543210\n\n"
         "या इस्तेमाल करें:\n"
-        "/mobile +919876543210"
+        "/mobile +919876543210\n\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        "☎️ ZENDESK COMMANDS\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
+        "/zendesk - Phone Numbers List\n"
+        "/zendesk_search US - Available Numbers\n"
+        "/zendesk_details ID - Number Details\n"
+        "/zendesk_create TOKEN - Create Number\n"
+        "/zendesk_update ID NAME - Update Nickname\n"
+        "/zendesk_delete ID - Delete Number"
     )
 
 
@@ -285,7 +557,14 @@ async def help_command(
         "📱 MOBILE NUMBER SEARCH\n\n"
         "नंबर भेजें और जानकारी प्राप्त करें।\n\n"
         "Example:\n"
-        "/mobile +919876543210"
+        "/mobile +919876543210\n\n"
+        "☎️ ZENDESK COMMANDS\n\n"
+        "/zendesk\n"
+        "/zendesk_search US\n"
+        "/zendesk_details 123\n"
+        "/zendesk_create TOKEN\n"
+        "/zendesk_update 123 Support\n"
+        "/zendesk_delete 123"
     )
 
 
@@ -328,7 +607,10 @@ async def process_mobile(
 
     try:
 
-        result = mobile_lookup(raw_number)
+        result = await asyncio.to_thread(
+            mobile_lookup,
+            raw_number
+        )
 
         if not result:
 
@@ -375,7 +657,6 @@ async def text_handler(
 
     raw_number = message.text.strip()
 
-    # Only process number-like messages
     if not re.fullmatch(
         r"[+0-9\s().-]{7,25}",
         raw_number
@@ -385,6 +666,173 @@ async def text_handler(
     await process_mobile(
         update,
         raw_number
+    )
+
+
+# ==========================================
+# ZENDESK LIST COMMAND
+# ==========================================
+
+async def zendesk(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    await update.effective_message.reply_text(
+        "🔄 Zendesk phone numbers प्राप्त हो रहे हैं..."
+    )
+
+    result = await asyncio.to_thread(
+        zendesk_list_numbers
+    )
+
+    await update.effective_message.reply_text(
+        format_zendesk_response(result)
+    )
+
+
+# ==========================================
+# ZENDESK SEARCH COMMAND
+# ==========================================
+
+async def zendesk_search(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not context.args:
+
+        await update.effective_message.reply_text(
+            "Example: /zendesk_search US"
+        )
+        return
+
+    country = context.args[0]
+
+    if not re.fullmatch(r"[A-Za-z]{2}", country):
+
+        await update.effective_message.reply_text(
+            "❌ Invalid country code."
+        )
+        return
+
+    result = await asyncio.to_thread(
+        zendesk_search_numbers,
+        country
+    )
+
+    await update.effective_message.reply_text(
+        format_zendesk_response(result)
+    )
+
+
+# ==========================================
+# ZENDESK DETAILS COMMAND
+# ==========================================
+
+async def zendesk_details(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not context.args:
+
+        await update.effective_message.reply_text(
+            "Example: /zendesk_details 123"
+        )
+        return
+
+    result = await asyncio.to_thread(
+        zendesk_number_details,
+        context.args[0]
+    )
+
+    await update.effective_message.reply_text(
+        format_zendesk_response(result)
+    )
+
+
+# ==========================================
+# ZENDESK CREATE COMMAND
+# ==========================================
+
+async def zendesk_create(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not context.args:
+
+        await update.effective_message.reply_text(
+            "Example: /zendesk_create TOKEN"
+        )
+        return
+
+    await update.effective_message.reply_text(
+        "🔄 Zendesk number create हो रहा है..."
+    )
+
+    result = await asyncio.to_thread(
+        zendesk_create_number,
+        context.args[0]
+    )
+
+    await update.effective_message.reply_text(
+        format_zendesk_response(result)
+    )
+
+
+# ==========================================
+# ZENDESK UPDATE COMMAND
+# ==========================================
+
+async def zendesk_update(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if len(context.args) < 2:
+
+        await update.effective_message.reply_text(
+            "Example: /zendesk_update 123 Support"
+        )
+        return
+
+    number_id = context.args[0]
+    nickname = " ".join(context.args[1:])
+
+    result = await asyncio.to_thread(
+        zendesk_update_number,
+        number_id,
+        nickname
+    )
+
+    await update.effective_message.reply_text(
+        format_zendesk_response(result)
+    )
+
+
+# ==========================================
+# ZENDESK DELETE COMMAND
+# ==========================================
+
+async def zendesk_delete(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if not context.args:
+
+        await update.effective_message.reply_text(
+            "Example: /zendesk_delete 123"
+        )
+        return
+
+    await update.effective_message.reply_text(
+        "⚠️ यह नंबर डिलीट करने की रिक्वेस्ट है।\n"
+        "अगर आप अधिकृत हैं, तो अपने Zendesk अकाउंट में "
+        "इस ऑपरेशन की पुष्टि करने के बाद API इस्तेमाल करें।\n\n"
+        "इस बॉट में Delete कमांड जानबूझकर निष्क्रिय है।"
     )
 
 
@@ -411,6 +859,7 @@ async def error_handler(
 def main():
 
     if not BOT_TOKEN:
+
         raise ValueError(
             "BOT_TOKEN environment variable missing!"
         )
@@ -421,7 +870,8 @@ def main():
         .build()
     )
 
-    # Commands
+    # Mobile commands
+
     app.add_handler(
         CommandHandler("start", start)
     )
@@ -434,7 +884,34 @@ def main():
         CommandHandler("mobile", mobile)
     )
 
+    # Zendesk commands
+
+    app.add_handler(
+        CommandHandler("zendesk", zendesk)
+    )
+
+    app.add_handler(
+        CommandHandler("zendesk_search", zendesk_search)
+    )
+
+    app.add_handler(
+        CommandHandler("zendesk_details", zendesk_details)
+    )
+
+    app.add_handler(
+        CommandHandler("zendesk_create", zendesk_create)
+    )
+
+    app.add_handler(
+        CommandHandler("zendesk_update", zendesk_update)
+    )
+
+    app.add_handler(
+        CommandHandler("zendesk_delete", zendesk_delete)
+    )
+
     # Direct mobile number search
+
     app.add_handler(
         MessageHandler(
             filters.TEXT & ~filters.COMMAND,
@@ -449,6 +926,7 @@ def main():
     print("================================")
     print("🛡️ CYBER RAKSHA AI")
     print("📱 MOBILE INFORMATION SYSTEM")
+    print("☎️ ZENDESK API ENABLED")
     print("🚀 BOT STARTED")
     print("================================")
 
