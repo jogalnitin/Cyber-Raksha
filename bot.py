@@ -2,6 +2,7 @@
 import os
 import re
 import json
+import base64
 import logging
 import asyncio
 from pathlib import Path
@@ -42,6 +43,39 @@ ZENDESK_API_TOKEN = os.getenv(
 BASE_DIR = Path(__file__).resolve().parent
 
 CIRCLE_DATABASE = BASE_DIR / "india_mobile_circle.json"
+
+# GitHub Private Database Configuration
+
+GITHUB_TOKEN = os.getenv(
+    "GITHUB_TOKEN", ""
+).strip()
+
+GITHUB_OWNER = os.getenv(
+    "GITHUB_OWNER", ""
+).strip()
+
+GITHUB_REPO = os.getenv(
+    "GITHUB_REPO",
+    "Cyber-Raksha-Private-Data"
+).strip()
+
+GITHUB_BRANCH = os.getenv(
+    "GITHUB_BRANCH", "main"
+).strip()
+
+GITHUB_FILE = os.getenv(
+    "GITHUB_FILE", "mobile_data.json"
+).strip()
+
+AUTHORIZED_IDS = {
+    int(x.strip())
+    for x in os.getenv(
+        "AUTHORIZED_IDS", ""
+    ).split(",")
+    if x.strip().isdigit()
+}
+
+MOBILE_DATABASE_CACHE = None
 
 ZENDESK_BASE_URL = (
     f"https://{ZENDESK_SUBDOMAIN}.zendesk.com"
@@ -114,6 +148,240 @@ def load_circle_data():
 
 
 CIRCLE_DATA = load_circle_data()
+
+
+# ==========================================
+# GITHUB PRIVATE MOBILE DATABASE
+# ==========================================
+
+def load_github_mobile_database():
+
+    if not all([
+        GITHUB_TOKEN,
+        GITHUB_OWNER,
+        GITHUB_REPO
+    ]):
+        raise RuntimeError(
+            "GitHub configuration missing"
+        )
+
+    url = (
+        f"https://api.github.com/repos/"
+        f"{GITHUB_OWNER}/{GITHUB_REPO}/contents/"
+        f"{GITHUB_FILE}"
+    )
+
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+    }
+
+    response = requests.get(
+        url,
+        headers=headers,
+        params={"ref": GITHUB_BRANCH},
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    file_info = response.json()
+
+    if file_info.get("size", 0) > 1_000_000:
+        raise ValueError("Database file is too large")
+
+    if file_info.get("encoding") != "base64":
+        raise ValueError("Unsupported database encoding")
+
+    raw_data = base64.b64decode(
+        file_info["content"]
+    ).decode("utf-8")
+
+    records = json.loads(raw_data)
+
+    if not isinstance(records, list):
+        raise ValueError("Invalid database format")
+
+    database = {}
+
+    for item in records:
+
+        if not isinstance(item, dict):
+            continue
+
+        number = str(
+            item.get("number", "")
+        ).strip()
+
+        name = str(
+            item.get("name", "")
+        ).strip()
+
+        if not re.fullmatch(r"\d{10}", number):
+            continue
+
+        if not name or len(name) > 100:
+            continue
+
+        database[number] = name
+
+    logger.info(
+        "Private mobile database loaded: %s records",
+        len(database)
+    )
+
+    return database
+
+
+def get_github_mobile_database():
+
+    global MOBILE_DATABASE_CACHE
+
+    if MOBILE_DATABASE_CACHE is None:
+
+        MOBILE_DATABASE_CACHE = (
+            load_github_mobile_database()
+        )
+
+    return MOBILE_DATABASE_CACHE
+
+
+# ==========================================
+# AUTHORIZED MOBILE RECORD SEARCH
+# ==========================================
+
+async def mobile_record(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    message = update.effective_message
+    user = update.effective_user
+
+    if not user or user.id not in AUTHORIZED_IDS:
+
+        await message.reply_text(
+            "❌ इस डेटाबेस को देखने की अनुमति नहीं है।"
+        )
+
+        return
+
+    if update.effective_chat.type != "private":
+
+        await message.reply_text(
+            "कृपया यह कमांड Bot की Private Chat में इस्तेमाल करें।"
+        )
+
+        return
+
+    if not context.args:
+
+        await message.reply_text(
+            "उपयोग:\n"
+            "/record 9876543210"
+        )
+
+        return
+
+    number = "".join(context.args)
+
+    if not re.fullmatch(r"\d{10}", number):
+
+        await message.reply_text(
+            "❌ कृपया 10 अंकों का मोबाइल नंबर डालें।"
+        )
+
+        return
+
+    try:
+
+        database = await asyncio.to_thread(
+            get_github_mobile_database
+        )
+
+        name = database.get(number)
+
+        if name:
+
+            await message.reply_text(
+                "📱 PRIVATE MOBILE RECORD\n"
+                "━━━━━━━━━━━━━━━━━━\n\n"
+                f"नाम: {name}\n"
+                f"मोबाइल: {number}\n\n"
+                "━━━━━━━━━━━━━━━━━━\n"
+                "डेटा: Authorized Database"
+            )
+
+        else:
+
+            await message.reply_text(
+                "❌ इस नंबर का रिकॉर्ड उपलब्ध नहीं है।"
+            )
+
+    except Exception:
+
+        logger.exception(
+            "Private mobile database lookup failed"
+        )
+
+        await message.reply_text(
+            "❌ Private Database उपलब्ध नहीं है।"
+        )
+
+
+# ==========================================
+# RELOAD PRIVATE DATABASE
+# ==========================================
+
+async def reload_mobile_database(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    global MOBILE_DATABASE_CACHE
+
+    user = update.effective_user
+    message = update.effective_message
+
+    if not user or user.id not in AUTHORIZED_IDS:
+
+        await message.reply_text(
+            "❌ आपको अनुमति नहीं है।"
+        )
+
+        return
+
+    if update.effective_chat.type != "private":
+
+        await message.reply_text(
+            "यह कमांड केवल Private Chat में इस्तेमाल करें।"
+        )
+
+        return
+
+    try:
+
+        database = await asyncio.to_thread(
+            load_github_mobile_database
+        )
+
+        MOBILE_DATABASE_CACHE = database
+
+        await message.reply_text(
+            "✅ GitHub Database Reload Successful\n"
+            f"Records Loaded: {len(database)}"
+        )
+
+    except Exception:
+
+        logger.exception(
+            "Database reload failed"
+        )
+
+        await message.reply_text(
+            "❌ Database Reload Failed"
+        )
 
 
 # ==========================================
@@ -329,13 +597,13 @@ def zendesk_request(
             "data": response.json()
         }
 
-    except requests.RequestException as error:
+    except requests.RequestException:
 
         logger.exception("Zendesk API error")
 
         return {
             "success": False,
-            "error": str(error)
+            "error": "Zendesk request failed."
         }
 
     except ValueError:
@@ -400,6 +668,7 @@ def zendesk_search_numbers(
 def zendesk_number_details(number_id):
 
     if not str(number_id).isdigit():
+
         return {
             "success": False,
             "error": "Invalid phone number ID."
@@ -421,6 +690,7 @@ def zendesk_number_details(number_id):
 def zendesk_create_number(token):
 
     if not token or len(token) > 200:
+
         return {
             "success": False,
             "error": "Invalid phone number token."
@@ -446,12 +716,14 @@ def zendesk_update_number(
 ):
 
     if not str(number_id).isdigit():
+
         return {
             "success": False,
             "error": "Invalid phone number ID."
         }
 
     if not nickname or len(nickname) > 100:
+
         return {
             "success": False,
             "error": "Invalid nickname."
@@ -475,6 +747,7 @@ def zendesk_update_number(
 def zendesk_delete_number(number_id):
 
     if not str(number_id).isdigit():
+
         return {
             "success": False,
             "error": "Invalid phone number ID."
@@ -532,6 +805,10 @@ async def start(
         "+919876543210\n\n"
         "या इस्तेमाल करें:\n"
         "/mobile +919876543210\n\n"
+        "Private Database Search:\n"
+        "/record 9876543210\n\n"
+        "Database Reload:\n"
+        "/reload_records\n\n"
         "━━━━━━━━━━━━━━━━━━\n"
         "☎️ ZENDESK COMMANDS\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
@@ -558,6 +835,9 @@ async def help_command(
         "नंबर भेजें और जानकारी प्राप्त करें।\n\n"
         "Example:\n"
         "/mobile +919876543210\n\n"
+        "🔐 PRIVATE DATABASE\n\n"
+        "/record 9876543210\n"
+        "/reload_records\n\n"
         "☎️ ZENDESK COMMANDS\n\n"
         "/zendesk\n"
         "/zendesk_search US\n"
@@ -705,6 +985,7 @@ async def zendesk_search(
         await update.effective_message.reply_text(
             "Example: /zendesk_search US"
         )
+
         return
 
     country = context.args[0]
@@ -714,6 +995,7 @@ async def zendesk_search(
         await update.effective_message.reply_text(
             "❌ Invalid country code."
         )
+
         return
 
     result = await asyncio.to_thread(
@@ -740,6 +1022,7 @@ async def zendesk_details(
         await update.effective_message.reply_text(
             "Example: /zendesk_details 123"
         )
+
         return
 
     result = await asyncio.to_thread(
@@ -766,6 +1049,7 @@ async def zendesk_create(
         await update.effective_message.reply_text(
             "Example: /zendesk_create TOKEN"
         )
+
         return
 
     await update.effective_message.reply_text(
@@ -796,6 +1080,7 @@ async def zendesk_update(
         await update.effective_message.reply_text(
             "Example: /zendesk_update 123 Support"
         )
+
         return
 
     number_id = context.args[0]
@@ -826,6 +1111,7 @@ async def zendesk_delete(
         await update.effective_message.reply_text(
             "Example: /zendesk_delete 123"
         )
+
         return
 
     await update.effective_message.reply_text(
@@ -884,6 +1170,19 @@ def main():
         CommandHandler("mobile", mobile)
     )
 
+    # GitHub Private Database commands
+
+    app.add_handler(
+        CommandHandler("record", mobile_record)
+    )
+
+    app.add_handler(
+        CommandHandler(
+            "reload_records",
+            reload_mobile_database
+        )
+    )
+
     # Zendesk commands
 
     app.add_handler(
@@ -891,23 +1190,38 @@ def main():
     )
 
     app.add_handler(
-        CommandHandler("zendesk_search", zendesk_search)
+        CommandHandler(
+            "zendesk_search",
+            zendesk_search
+        )
     )
 
     app.add_handler(
-        CommandHandler("zendesk_details", zendesk_details)
+        CommandHandler(
+            "zendesk_details",
+            zendesk_details
+        )
     )
 
     app.add_handler(
-        CommandHandler("zendesk_create", zendesk_create)
+        CommandHandler(
+            "zendesk_create",
+            zendesk_create
+        )
     )
 
     app.add_handler(
-        CommandHandler("zendesk_update", zendesk_update)
+        CommandHandler(
+            "zendesk_update",
+            zendesk_update
+        )
     )
 
     app.add_handler(
-        CommandHandler("zendesk_delete", zendesk_delete)
+        CommandHandler(
+            "zendesk_delete",
+            zendesk_delete
+        )
     )
 
     # Direct mobile number search
@@ -926,6 +1240,7 @@ def main():
     print("================================")
     print("🛡️ CYBER RAKSHA AI")
     print("📱 MOBILE INFORMATION SYSTEM")
+    print("🔐 GITHUB PRIVATE DATABASE ENABLED")
     print("☎️ ZENDESK API ENABLED")
     print("🚀 BOT STARTED")
     print("================================")
