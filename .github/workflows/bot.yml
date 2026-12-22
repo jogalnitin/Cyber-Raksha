@@ -1,4 +1,5 @@
-name: Cyber Raksha Bot
+
+name: Cyber Raksha AI Bot
 
 on:
   workflow_dispatch:
@@ -9,24 +10,35 @@ on:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 360
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
-      - name: Install dependencies
+      - name: Install Dependencies
         run: |
-          pip install -r requirements.txt
+          python -m pip install --upgrade pip
+          pip install python-telegram-bot requests phonenumbers
 
-      - name: Start Cyber Raksha
+      - name: Start Cyber Raksha AI
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        run: |
-          python bot.py
+          AUTHORIZED_IDS: ${{ secrets.AUTHORIZED_IDS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_OWNER: ${{ vars.GITHUB_OWNER }}
+          GITHUB_REPO: ${{ vars.GITHUB_REPO }}
+          GITHUB_BRANCH: ${{ vars.GITHUB_BRANCH }}
+          GITHUB_FILE: ${{ vars.GITHUB_FILE }}
+
+          ZENDESK_SUBDOMAIN: ${{ secrets.ZENDESK_SUBDOMAIN }}
+          ZENDESK_EMAIL: ${{ secrets.ZENDESK_EMAIL }}
+          ZENDESK_API_TOKEN: ${{ secrets.ZENDESK_API_TOKEN }}
+
+        run: python main.py
+
